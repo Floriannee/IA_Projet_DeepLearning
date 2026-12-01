@@ -200,7 +200,7 @@ def _(images_test, images_train, images_val, mo, tp, y_test, y_train, y_val):
     )
 
     # Nom du cache pour éviter les recalculs longs
-    nom_cache = "brique1_efficientnet_resultats"
+    nom_cache = "brique1_efficientnet_resultats_v2"
     cache_data = tp.charger_cache(nom_cache)
 
     if cache_data is not None:
@@ -391,16 +391,18 @@ def _(
     from PIL import Image as _Image
     from sklearn.linear_model import LogisticRegression as _LogReg
     import torch as _torch
+    import torch.nn as _nn
     from torchvision.models import (
         EfficientNet_B0_Weights as _Weights,
         efficientnet_b0 as _b0,
     )
 
-    # 0. Définition de la fonction d'extraction et du modèle de base
+    # 0. Modèle de base et extraction (un seul device pour tout)
     _poids = _Weights.DEFAULT
     _transforms = _poids.transforms()
-    _modele = _b0(weights=_poids).eval()
-    _device = _torch.device("cpu")
+    _device = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
+    _modele = _b0(weights=_poids).eval().to(_device)
+
 
     def _extraire_rep_loc(_chemins, _extracteur):
         _feats = []
@@ -413,35 +415,19 @@ def _(
                 _feats.append(_v)
         return _np.array(_feats)
 
-    # Nom du cache d'évaluation
-    nom_cache_eval = "brique1_evaluation_resultats"
+
+    # Nom du cache d'évaluation (changé pour ne pas relire l'ancien cache incohérent)
+    nom_cache_eval = "brique1_evaluation_resultats_v2"
     cache_eval = tp.charger_cache(nom_cache_eval)
 
     if cache_eval is not None:
-        # Récupération depuis le cache (sans conflit de variables globales)
         _score_baseline = float(cache_eval["score_baseline"])
         _score_modele = float(cache_eval["score_modele"])
         _acc_base_list = list(cache_eval["acc_base_list"])
         _acc_deep_list = list(cache_eval["acc_deep_list"])
         _tailles = list(cache_eval["tailles"])
-        _indices_erreurs = cache_eval["indices_erreurs"]
     else:
-        # 1. Modèle et extraction locale (calculs longs exécutés une seule fois)
-        _modele = _modele.to(_torch.device("cuda" if _torch.cuda.is_available() else "cpu"))
-
-        _rep_tr = _extraire_rep_loc(images_train, _modele.features)
-        _rep_te = _extraire_rep_loc(images_test, _modele.features)
-
-        _clf_local = make_pipeline(StandardScaler(), _LogReg(max_iter=1000)).fit(
-            _rep_tr, y_train
-        )
-
-        # 2. Matrice de confusion sur le test
-        _y_pred_te = _clf_local.predict(_rep_te)
-        _y_vrais = _np.asarray(y_test)
-        _indices_erreurs = _np.where(_y_pred_te != _y_vrais)[0]
-
-        # 3. Étude de sensibilité (10, 30, 100 images)
+        # Étude de sensibilité (10, 30, 100 images par classe)
         _tailles = [10, 30, 100]
         _acc_base_list = []
         _acc_deep_list = []
@@ -466,11 +452,10 @@ def _(
             )
             _acc_deep_list.append(float(_clf.score(_r_va, _va_y)))
 
-        # Récupération sécurisée des scores globaux des cellules précédentes pour la sauvegarde
         _score_baseline = score_baseline
         _score_modele = score_modele
 
-        # Sauvegarde dans le cache
+        # Les indices d'erreurs ne sont plus sauvegardés : ils sont recalculés plus bas
         tp.sauver_cache(
             nom_cache_eval,
             score_baseline=_score_baseline,
@@ -478,7 +463,6 @@ def _(
             acc_base_list=_acc_base_list,
             acc_deep_list=_acc_deep_list,
             tailles=_tailles,
-            indices_erreurs=_indices_erreurs
         )
 
     # Tableau récapitulatif final
@@ -487,14 +471,48 @@ def _(
         {"méthode": "deep learning", "score sur le test": _score_modele},
     ]
 
-    # Recalcul rapide pour l'affichage des figures
-    _rep_tr = _extraire_rep_loc(images_train, _modele.features) if '_rep_tr' not in locals() else _rep_tr
-    _rep_te = _extraire_rep_loc(images_test, _modele.features) if '_rep_te' not in locals() else _rep_te
-    _clf_local = make_pipeline(StandardScaler(), _LogReg(max_iter=1000)).fit(_rep_tr, y_train) if '_clf_local' not in locals() else _clf_local
+    # Classifieur local sur le jeu d'entraînement complet + prédictions sur le test
+    _rep_tr = _extraire_rep_loc(images_train, _modele.features)
+    _rep_te = _extraire_rep_loc(images_test, _modele.features)
+    _clf_local = make_pipeline(StandardScaler(), _LogReg(max_iter=1000)).fit(
+        _rep_tr, y_train
+    )
 
     _y_pred_te = _clf_local.predict(_rep_te)
     _y_vrais = _np.asarray(y_test)
+
+    # Erreurs calculées à partir des prédictions réellement utilisées ci-dessous
+    _indices_erreurs = _np.where(_y_pred_te != _y_vrais)[0]
+
     _matrice_test, _fig_matrice = tp.matrice_confusion(_y_vrais, _y_pred_te, noms)
+
+
+    # Réseau complet "features -> pooling -> StandardScaler -> LogReg"
+    # pour que le Grad-CAM porte sur le score du classifieur NEU (et non sur ImageNet)
+    class _ReseauLogReg(_nn.Module):
+        def __init__(self, features, scaler, logreg):
+            super().__init__()
+            self.features = features
+            self.register_buffer("mu", _torch.tensor(scaler.mean_, dtype=_torch.float32))
+            self.register_buffer(
+                "sigma", _torch.tensor(scaler.scale_, dtype=_torch.float32)
+            )
+            self.register_buffer("W", _torch.tensor(logreg.coef_, dtype=_torch.float32))
+            self.register_buffer(
+                "b", _torch.tensor(logreg.intercept_, dtype=_torch.float32)
+            )
+
+        def forward(self, x):
+            f = self.features(x).mean(dim=(2, 3))
+            f = (f - self.mu) / self.sigma
+            return f @ self.W.T + self.b
+
+
+    _reseau_nev = _ReseauLogReg(_modele.features, _clf_local[0], _clf_local[-1]).to(
+        _device
+    )
+    _classes_clf = list(_clf_local.classes_)
+
 
     # Fonction Grad-CAM du TD1 (TODO 7)
     def grad_cam(modele, couche, image, classe=None):
@@ -525,27 +543,26 @@ def _(
         carte = (carte - carte.min()) / (carte.max() - carte.min() + 1e-8)
         return carte.detach().cpu().numpy()
 
+
+    def _nom_classe(_label):
+        return noms[_label] if isinstance(_label, (int, _np.integer)) else _label
+
+
     _figs_gradcam = []
 
     for _idx in _indices_erreurs[:2]:
         _im_path = images_test[_idx]
-        _vrai = (
-            noms[_y_vrais[_idx]]
-            if isinstance(_y_vrais[_idx], (int, _np.integer))
-            else _y_vrais[_idx]
-        )
-        _pred = (
-            noms[_y_pred_te[_idx]]
-            if isinstance(_y_pred_te[_idx], (int, _np.integer))
-            else _y_pred_te[_idx]
-        )
+        _vrai = _nom_classe(_y_vrais[_idx])
+        _pred = _nom_classe(_y_pred_te[_idx])
 
         _im_pil = _Image.open(str(_im_path)).convert("RGB")
         _t_in = _transforms(_im_pil).unsqueeze(0).to(_device)
-        _t_in.requires_grad = True
+
+        # Indice de la classe prédite dans la sortie du classifieur (entier ou chaîne)
+        _k_pred = _classes_clf.index(_y_pred_te[_idx])
 
         _carte_brute = grad_cam(
-            _modele, _modele.features[-1], _t_in, classe=int(_y_pred_te[_idx])
+            _reseau_nev, _modele.features[-1], _t_in, classe=_k_pred
         )
         _carte_visu = _cv2.resize(_carte_brute, (_im_pil.width, _im_pil.height))
 
@@ -603,7 +620,7 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    La matrice est quasi diagonale : 596 bonnes prédictions sur 600 (99,3 % d'accuracy). Les cases hors diagonale sont quasiment toutes à zéro, d'où l'aspect très épuré. Le modèle ne fait que 4 erreurs au total, sur des défauts visuellement très proches. EfficientNet-B0 (99,3 %) surpasse largement le SVM classique (85,2 %). L'écart diminue plus on augmente le nombre d'images d'entraînement par classe. Le réseau regarde bien le défaut et ignore le fond métallique. L'erreur vient d'une vraie ressemblance de forme (une inclusion allongée ressemble à une rayure).
+    La matrice est quasi diagonale : 594 bonnes prédictions sur 600 (99 % d'accuracy). Les cases hors diagonale sont quasiment toutes à zéro, d'où l'aspect très épuré. Le modèle ne fait que 6 erreurs au total, sur des défauts visuellement très proches. EfficientNet-B0 (99 %) surpasse largement le SVM classique (86,8 %). L'écart diminue plus on augmente le nombre d'images d'entraînement par classe. Le réseau regarde bien le défaut et ignore le fond métallique. L'erreur vient d'une vraie ressemblance de forme (une inclusion allongée ressemble à une rayure).
     """)
     return
 
@@ -616,9 +633,9 @@ def _(mo):
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Classification automatique en temps réel de 6 types de défauts de surface sur plaques d'acier (projet Usine 4.0). |
-    | Baseline classique et son score | HOG + LBP texture + SVM RBF (C=10) : **85.2 %** sur le jeu de test. |
-    | Modèle retenu et pourquoi | **EfficientNet-B0 (feature extraction couche complète + régression logistique)** : 99.2 % en validation, surpasse le dégel (93.3 % à 98.3 %) et évite tout surapprentissage sur petit volume de données. |
-    | Métrique principale et score obtenu | Accuracy globale sur le test final : **99.3 %** (4 erreurs sur 600 images). |
+    | Baseline classique et son score | HOG + LBP texture + SVM RBF (C=10) : **86.8 %** sur le jeu de test. |
+    | Modèle retenu et pourquoi | **EfficientNet-B0 (feature extraction couche complète + régression logistique)** : 99 % en validation, surpasse le dégel (95.8 % à 98.3 %) et évite tout surapprentissage sur petit volume de données. |
+    | Métrique principale et score obtenu | Accuracy globale sur le test final : **99%** (6 erreurs sur 600 images). |
     | Seuil ou réglage retenu, justification métier | Backbone gelé + classifieur linéaire régularisé L2. Priorité à la réduction des faux négatifs (tôles défectueuses) pour éviter d'expédier de l'acier non conforme à fort coût de rejet client. |
     | Coût (annotation, entraînement, inférence, matériel) | **Annotation :** très faible (30 images/classe suffisent). **Entraînement :** instantané (< 5 s sur CPU). **Inférence :** temps réel ligne (< 20 ms/image). **Matériel :** fonctionne sur PC industriel classique sans GPU. |
     | Principaux cas d'échec | Confusions marginales entre micro-fissures (*crazing*) et rayures fines (*scratches*). Grad-CAM confirme que le modèle observe bien la zone physique du défaut. |
