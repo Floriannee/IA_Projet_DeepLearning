@@ -54,20 +54,22 @@ def _(mo):
 
 @app.cell
 def _(np, tp):
-    # Chargement et découpage des données. Exemple pour les images NEU (voir outils/tp_utils.py) :
-    # (images_train, y_train, images_val, y_val, images_test, y_test,
-    #  noms) = tp.charger_neu(n_train_par_classe=30, n_val_par_classe=20, n_test_par_classe=100)
+    # Importation des bibliothèques nécessaires pour le traitement des données et les futurs modèles
     import pandas as pd
     import torch.nn as nn
     from sklearn.decomposition import PCA
     from sklearn.ensemble import IsolationForest
 
+    # Initialisation de la graine et chargement du jeu de données SKAB
     tp.fixer_graine(0)
     dossier_donnees = tp.DONNEES
     skab = tp.charger_skab()
 
+    # Paramètres utilisés pour le découpage des séries temporelles en fenêtres glissantes
     T, PAS = 32, 4
 
+
+    # Préparation des données selon le protocole B : normalisation sur les 400 premières secondes, puis séparation entre les fenêtres saines pour l'entraînement et les fenêtres d'évaluation
     def extraire_protocole_b(liste_df):
         """Applique le protocole B du TD 3 : normalisation sur les 400 premières secondes
         de chaque essai, puis découpage en fenêtres glissantes (train sain vs suite test)."""
@@ -85,20 +87,27 @@ def _(np, tp):
             X_eval.append(x_te)
             y_eval.append(y_te)
             details_fichiers.append((x_te, y_te, df["anomaly"].to_numpy()[400:]))
+
         return np.concatenate(X_sain), np.concatenate(X_eval), np.concatenate(y_eval), details_fichiers
 
-    # Découpage par fichiers entiers (Train / Validation / Test) sur l'ensemble des 3 groupes
+
+    # Séparation des fichiers entiers en trois ensembles pour éviter de mélanger les mesures d'un même essai entre l'entraînement, la validation et le test
     fichiers_train, fichiers_val, fichiers_test = [], [], []
+
     for groupe in ["valve1", "valve2", "other"]:
         n = len(skab[groupe])
         fichiers_train.extend(skab[groupe][: n // 2])
         fichiers_val.extend(skab[groupe][n // 2 : (3 * n) // 4])
         fichiers_test.extend(skab[groupe][(3 * n) // 4 :])
 
+
+    # Extraction des fenêtres saines pour l'entraînement et des fenêtres annotées pour la validation et le test
     X_train, _, _, _ = extraire_protocole_b(fichiers_train)
     _, X_val, y_val, _ = extraire_protocole_b(fichiers_val)
     _, X_test, y_test, test_par_fichier = extraire_protocole_b(fichiers_test)
 
+
+    # Affichage des dimensions des ensembles obtenus
     print(f"Fenêtres Train (saines) : {X_train.shape} | Val : {X_val.shape} | Test : {X_test.shape}")
     return (
         IsolationForest,
@@ -129,12 +138,12 @@ def _(mo):
 
 @app.cell
 def _(IsolationForest, PCA, X_test, X_train, X_val, np, tp, y_test, y_val):
-    # Votre baseline : remplacez cette ligne par votre code ; réglez-la sur la validation,
-    # puis gardez son score sur le test, mesuré une seule fois.
+    # Transformation des fenêtres temporelles en vecteurs pour pouvoir utiliser les algorithmes classiques de détection d'anomalies
     def aplatir(X):
         return X.reshape(len(X), -1)
 
 
+    # Chargement des résultats précédents pour éviter de refaire les calculs
     _cache_base3 = tp.charger_cache("brique3_baseline_skab")
 
     if _cache_base3 is not None:
@@ -144,32 +153,38 @@ def _(IsolationForest, PCA, X_test, X_train, X_val, np, tp, y_test, y_val):
         meilleur_ap_val = float(_cache_base3["ap_val"])
         scores_base_val = _cache_base3["scores_val"]
         scores_base_test = _cache_base3["scores_test"]
+
     else:
-        # Réglage de la baseline sur la validation (ACP vs Isolation Forest)
+        # Comparaison de plusieurs configurations d'ACP et d'Isolation Forest
+        # afin de sélectionner la meilleure baseline sur l'ensemble de validation
         meilleur_ap_val = -1.0
         meilleure_config = None
         scores_base_val = None
 
+        # Recherche du meilleur nombre de composantes pour l'ACP
         for k in [4, 8, 16, 32]:
             acp = PCA(n_components=k, random_state=0).fit(aplatir(X_train))
             rec_val = acp.inverse_transform(acp.transform(aplatir(X_val)))
             sc_val = ((aplatir(X_val) - rec_val) ** 2).mean(axis=1)
             ap_val = tp.bilan_detection(sc_val, y_val)["précision moyenne (AP)"]
+
             if ap_val > meilleur_ap_val:
                 meilleur_ap_val = ap_val
                 meilleure_config = ("ACP", k)
                 scores_base_val = sc_val
 
+        # Recherche du meilleur nombre d'estimateurs pour Isolation Forest
         for n_est in [100, 300]:
             iso = IsolationForest(n_estimators=n_est, random_state=0).fit(aplatir(X_train))
             sc_val = -iso.score_samples(aplatir(X_val))
             ap_val = tp.bilan_detection(sc_val, y_val)["précision moyenne (AP)"]
+
             if ap_val > meilleur_ap_val:
                 meilleur_ap_val = ap_val
                 meilleure_config = ("IsolationForest", n_est)
                 scores_base_val = sc_val
 
-        # Évaluation unique sur le test avec la meilleure baseline réglée sur validation
+        # Évaluation finale sur le test avec la meilleure configuration sélectionnée
         if meilleure_config[0] == "ACP":
             acp_opt = PCA(n_components=meilleure_config[1], random_state=0).fit(aplatir(X_train))
             rec_test = acp_opt.inverse_transform(acp_opt.transform(aplatir(X_test)))
@@ -178,6 +193,7 @@ def _(IsolationForest, PCA, X_test, X_train, X_val, np, tp, y_test, y_val):
             iso_opt = IsolationForest(n_estimators=meilleure_config[1], random_state=0).fit(aplatir(X_train))
             scores_base_test = -iso_opt.score_samples(aplatir(X_test))
 
+        # Sauvegarde de la configuration retenue et des scores obtenus
         tp.sauver_cache(
             "brique3_baseline_skab",
             methode=np.array(meilleure_config[0]),
@@ -187,6 +203,8 @@ def _(IsolationForest, PCA, X_test, X_train, X_val, np, tp, y_test, y_val):
             scores_test=np.array(scores_base_test, dtype=np.float32),
         )
 
+
+    # Calcul et affichage des performances finales de la meilleure baseline
     score_baseline = tp.bilan_detection(scores_base_test, y_test)
     print(f"Meilleure baseline ({meilleure_config}) -> Val AP={meilleur_ap_val:.3f} | Test : {score_baseline}")
     return meilleure_config, score_baseline, scores_base_test, scores_base_val
@@ -208,14 +226,19 @@ def _(mo):
 
 @app.cell
 def _(X_test, X_train, X_val, nn, np, torch, tp, y_test, y_val):
+    # Définition d'un autoencodeur convolutif 1D pour reconstruire les fenêtres temporelles
     class AutoencodeurConv(nn.Module):
         def __init__(self, canaux, goulot=8):
             super().__init__()
+
+            # Encodeur : réduction progressive des dimensions pour obtenir une représentation compacte
             self.encodeur = nn.Sequential(
                 nn.Conv1d(canaux, 16, 5, stride=2, padding=2), nn.ReLU(),
                 nn.Conv1d(16, 32, 5, stride=2, padding=2), nn.ReLU(),
                 nn.Conv1d(32, goulot, 3, padding=1),
             )
+
+            # Décodeur : reconstruction de la fenêtre temporelle à partir de la représentation compacte
             self.decodeur = nn.Sequential(
                 nn.ConvTranspose1d(goulot, 32, 4, stride=2, padding=1), nn.ReLU(),
                 nn.ConvTranspose1d(32, 16, 4, stride=2, padding=1), nn.ReLU(),
@@ -227,6 +250,7 @@ def _(X_test, X_train, X_val, nn, np, torch, tp, y_test, y_val):
             return self.decodeur(code).transpose(1, 2)
 
 
+    # Calcul de l'erreur de reconstruction pour chaque fenêtre, utilisée comme score d'anomalie
     def erreur_reconstruction(modele, X):
         appareil = next(modele.parameters()).device
         x_tensor = torch.as_tensor(X, dtype=torch.float32, device=appareil)
@@ -236,18 +260,21 @@ def _(X_test, X_train, X_val, nn, np, torch, tp, y_test, y_val):
         return score.cpu().numpy()
 
 
+    # Recherche de la meilleure configuration de l'autoencodeur sur l'ensemble de validation
     def selectionner_meilleur_ae(X_train, X_val, y_val):
         meilleur_ae = None
         meilleur_ap = -1.0
         meilleurs_params = None
         scores_val = None
 
+        # Comparaison de plusieurs tailles de goulot et nombres d'époques
         for goulot in [4, 8]:
             for epoques in [20, 40]:
                 tp.fixer_graine(0)
                 ae_cand, _ = tp.entrainer_autoencodeur(AutoencodeurConv(8, goulot=goulot), X_train, epoques=epoques)
                 sc_val = erreur_reconstruction(ae_cand, X_val)
                 ap_val = tp.bilan_detection(sc_val, y_val)["précision moyenne (AP)"]
+
                 if ap_val > meilleur_ap:
                     meilleur_ap = ap_val
                     meilleur_ae = ae_cand
@@ -257,6 +284,7 @@ def _(X_test, X_train, X_val, nn, np, torch, tp, y_test, y_val):
         return meilleur_ae, meilleurs_params, meilleur_ap, scores_val
 
 
+    # Chargement du modèle sauvegardé et de ses résultats, ou entraînement si le cache est absent
     _chemin_poids_ae = tp.CACHE / "brique3_meilleur_ae.pt"
     _cache_ae3 = tp.charger_cache("brique3_ae_skab")
 
@@ -266,15 +294,21 @@ def _(X_test, X_train, X_val, nn, np, torch, tp, y_test, y_val):
         scores_ae_val = _cache_ae3["scores_val"]
         scores_ae_test = _cache_ae3["scores_test"]
 
+        # Reconstruction du modèle et chargement de ses poids sauvegardés
         meilleur_ae = AutoencodeurConv(8, goulot=meilleurs_params_ae[0])
         meilleur_ae.load_state_dict(torch.load(_chemin_poids_ae, map_location="cpu", weights_only=True))
         meilleur_ae.eval()
+
     else:
+        # Entraînement avec la meilleure configuration sélectionnée sur la validation
         meilleur_ae, meilleurs_params_ae, meilleur_ap_ae_val, scores_ae_val = selectionner_meilleur_ae(
             X_train, X_val, y_val
         )
+
+        # Évaluation finale du modèle sur l'ensemble de test
         scores_ae_test = erreur_reconstruction(meilleur_ae, X_test)
 
+        # Sauvegarde des poids et des résultats pour éviter de refaire l'entraînement
         _chemin_poids_ae.parent.mkdir(parents=True, exist_ok=True)
         torch.save(meilleur_ae.cpu().state_dict(), _chemin_poids_ae)
         tp.sauver_cache(
@@ -286,6 +320,8 @@ def _(X_test, X_train, X_val, nn, np, torch, tp, y_test, y_val):
             scores_test=np.array(scores_ae_test, dtype=np.float32),
         )
 
+
+    # Calcul et affichage des performances finales de l'autoencodeur
     score_modele = tp.bilan_detection(scores_ae_test, y_test)
     print(f"Autoencodeur 1D (goulot={meilleurs_params_ae[0]}, epoques={meilleurs_params_ae[1]}) -> Val AP={meilleur_ap_ae_val:.3f} | Test : {score_modele}")
     return (
@@ -312,7 +348,7 @@ def _(mo):
 
 @app.cell
 def _(mo, score_baseline, score_modele, tp):
-    # Une ligne par méthode, la même métrique pour toutes ; ajoutez ensuite vos figures et vos cas d'échec.
+    # tableau avec les métriques pour les deux méthodes
     tableau_final = [
         {"méthode": "baseline classique", "score sur le test": score_baseline},
         {"méthode": "deep learning", "score sur le test": score_modele},
@@ -338,9 +374,11 @@ def _(
     y_test,
     y_val,
 ):
+    # Définition des coûts associés aux fausses alertes et aux anomalies manquées
     C_ALERTE, C_OUBLI = 5.0, 100.0
 
 
+    # Recherche du seuil qui minimise le coût métier sur les données de validation
     def calibrer_seuil_metier(scores_val, y_val):
         grille = np.quantile(scores_val, np.linspace(0.05, 0.95, 100))
         couts = [
@@ -351,6 +389,7 @@ def _(
         return float(grille[np.argmin(couts)])
 
 
+    # Évaluation des performances avec un seuil fixé, en tenant compte du coût métier
     def evaluer_avec_seuil(scores, y, seuil):
         alertes = scores > seuil
         vp = (alertes & (y == 1)).sum()
@@ -369,6 +408,7 @@ def _(
         }
 
 
+    # Analyse des détections et des délais d'alerte pour chaque expérience de test
     def analyser_experiences_test(modele, test_par_fichier, seuil, pas):
         print(f"\n=== DÉTAIL PAR EXPÉRIENCE DE TEST (Seuil métier = {seuil:.3f}) ===")
         for idx, (x_f, y_f, _) in enumerate(test_par_fichier):
@@ -377,7 +417,10 @@ def _(
             indices_anom = np.where(y_f == 1)[0]
             indices_alerte_vraie = np.where(alertes_f & (y_f == 1))[0]
 
+            # Comptage des fausses alertes avant la première anomalie
             fp_avant = (alertes_f[: indices_anom[0]]).sum() if len(indices_anom) > 0 else alertes_f.sum()
+
+            # Identification du statut de détection et calcul du délai de première alerte
             if len(indices_anom) == 0:
                 statut, delai = "Sain", "-"
             elif len(indices_alerte_vraie) == 0:
@@ -389,11 +432,11 @@ def _(
             print(f"Essai test #{idx+1} | Statut: {statut:12s} | Fausses alertes avant panne: {fp_avant:2d} | Délai 1ère alerte: {delai}")
 
 
-    # 1. Calibration des seuils sur la validation uniquement
+    # 1. Calibration des seuils sur l'ensemble de validation
     seuil_base = calibrer_seuil_metier(scores_base_val, y_val)
     seuil_metier = calibrer_seuil_metier(scores_ae_val, y_val)
 
-    # 2. Tableau comparatif final sur le jeu de TEST
+    # 2. Comparaison des deux modèles sur l'ensemble de test avec leurs seuils respectifs
     df_comparatif = pd.DataFrame([
         {"Modèle": f"Baseline ({meilleure_config[0]} k={meilleure_config[1]})", **evaluer_avec_seuil(scores_base_test, y_test, seuil_base)},
         {"Modèle": "Autoencodeur Conv 1D (TD 3)", **evaluer_avec_seuil(scores_ae_test, y_test, seuil_metier)},
@@ -401,7 +444,7 @@ def _(
     print("=== TABLEAU COMPARATIF SUR LE TEST ===")
     print(df_comparatif.round(3).to_string(index=False))
 
-    # 3. Analyse expérience par expérience sur le test
+    # 3. Analyse détaillée des résultats de l'autoencodeur, expérience par expérience
     analyser_experiences_test(meilleur_ae, test_par_fichier, seuil_metier, PAS)
     return
 
