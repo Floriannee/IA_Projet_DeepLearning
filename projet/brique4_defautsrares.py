@@ -502,19 +502,17 @@ def _(
 @app.cell
 def _(mo):
     mo.md(r"""
-    ## 5. Fiche de décision
-
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Pouvoir reconnaitre des défauts peu présent lors de l'entrainement sur des pièces d'usine. |
     | Baseline classique et son score | image réduite + histogramme en niveau de gris et on cherche les 5 images les plus proches par simularité cosinus |
     | Modèle retenu et pourquoi | Clip car il présente des meilleurs résultats sur la validation que Dino |
     | Métrique principale et score obtenu | Précision à 5 pour la classe rare, score : 0.716 |
-    | Seuil ou réglage retenu, justification métier | ... |
-    | Coût (annotation, entraînement, inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le deep learning est-il justifié ici ? | Oui ici le deep learning est complétement justifié car Clip n'est pas très coûteux et ses résultats sont bien meilleur que la baseline.|
-    | Déployable en l'état ? Sinon, que manque-t-il ? | Oui car Clip n'est pas très coûteux mais ses résultats ne sont pas complétement satisfaisant, le modèle mériterait un meilleur entraînement |
+    | Seuil ou réglage retenu, justification métier | Recherche des k=5 plus proches voisins par similarité cosinus qui permet à un opérateur qualité de vérifier visuellement les 5 cas les plus similaires |
+    | Coût (annotation, entraînement, inférence, matériel) | Coût d'entraînement nul (modèle pré-entraîné utilisé directement) et très peu d'annotations nécessaires, inférence rapide sur GPU/CPU |
+    | Principaux cas d'échec | Défauts trop petits ou très localisés noyés dans l'image globale, et variations d'éclairage ou d'angle |
+    | Le deep learning est-il justifié ici ? | Oui ici le deep learning est complétement justifié car Clip n'est pas très coûteux et ses résultats sont bien meilleur que la baseline. |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Non, car même si Clip n'est pas coûteux, une précision à 5 de 0.716 est trop juste pour un contrôle industriel. Il manque aussi la localisation du défaut,il faudrait fine-tuner clip ou ajouter un modèle de détection comme YOLO. |
     """)
     return
 

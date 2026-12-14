@@ -333,9 +333,9 @@ def _(mo):
     | Modèle retenu et pourquoi | Yolo8 fentrainné sur 30 époques très bon pour localiser des objets sur une image, ici les défauts des pièces |
     | Métrique principale et score obtenu | métrique principale : f1 score = 0.753 |
     | Seuil ou réglage retenu, justification métier | seuil choisi : 0.25 ce seuil permet de conserver une bonne précison et un bon rappel et ainsi conserver un bon équilibre entre le coût lorsque la machine ne localise pas correctement un défaut et le coût humain lorsque la machine détecte un défaut qui n'est pas réellement présent. |
-    | Coût (annotation, entraînement, inférence, matériel) | ... |
-    | Principaux cas d'échec | Les défauts diffus (crazing,pitted_surface) |
-    | Le deep learning est-il justifié ici ? | Ici le deep learning est justifié car son score est bien supérieur à celui de la baseline |
+    | Coût (annotation, entraînement, inférence, matériel) | annotation manuelle en boîtes 2D coûteuse (surtout sur les contours flous). entraînement : 1h15 sur CPU. inférence : ~30–45 ms/image sur CPU |
+    | Principaux cas d'échec | Les défauts diffus (crazing,pitted_surface), dont les frontières sont floues. |
+    | Le deep learning est-il justifié ici ? | Ici le deep learning est justifié car son score est bien supérieur à celui de la baseline (presque deux fois plus) |
     | Déployable en l'état ? Sinon, que manque-t-il ? | Non le modèle mériterait un meilleur entraînement notamment pour les défauts diffus qu'il a encore du mal à repérer |
     """)
     return
