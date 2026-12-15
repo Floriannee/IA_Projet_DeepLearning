@@ -32,21 +32,6 @@ def _(mo):
     # Projet Usine 4.0 — Brique 1 : Classification
 
     **Groupe :** B · **Membres :** Loric HAGARD, Florianne PAN, Abdellah DJEDIDI, Junjie (Eric) SHAO
-
-    **Mode d'emploi de ce modèle**
-
-    - Copiez ce fichier dans `projet/` sous le nom de la brique indiqué à la fin du TD
-      (`brique1_classification.py`, `brique2_localisation.py`, `brique3_anomalies.py`, `brique4_defauts_rares.py`),
-      puis ouvrez la copie : `marimo edit projet/brique1_classification.py`.
-    - Les fonctions fournies restent accessibles par `tp.` (chargement des données, affichage, cache).
-      Les fonctions que vous avez écrites dans un TD ne s'importent pas d'un notebook à l'autre : copiez dans
-      une cellule de cette brique celles dont vous avez besoin.
-    - Dans une cellule, une variable dont le nom commence par un tiret bas reste locale à la cellule.
-    - Fixez les graines (`tp.fixer_graine(0)`) et gardez les résultats des calculs longs
-      (`tp.sauver_cache`, `tp.charger_cache`) pour ne pas les relancer à chaque ouverture.
-    - Ne réglez rien sur le jeu de test : gardez une partie des données pour la validation, et ne mesurez sur
-      le test qu'une fois vos choix faits.
-    - Remplacez les `...` par votre travail et supprimez ce mode d'emploi avant le rendu.
     """)
     return
 

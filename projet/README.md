@@ -1,5 +1,7 @@
 # Projet Usine 4.0
 
-Le sujet, l'architecture du dépôt du groupe et la notation sont dans [`SUJET.md`](SUJET.md).
-
-Ce dossier reçoit le projet du groupe : le code du pipeline et le rapport (`rapport.pdf`).
+Pour lancer le projet : 
+- Faire un git clone du projet
+- Placer les images NEU dans le dossier données
+- Se déplacer dans le dossier projet
+- entrer la commande uv run marimo edit "nom de la brique"
