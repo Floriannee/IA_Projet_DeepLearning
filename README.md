@@ -9,7 +9,20 @@ Projet application au deep learning de l'année 2026-2027 de CY Tech réalisé p
 
 ## Prérequis
 
-**uv** : gestionnaire de paquets et d'environnements Python ([installation de uv](https://docs.astral.sh/uv/getting-started/installation/))
+### Installation (une seule fois, environ 15 minutes)
+L'environnement est géré par **uv**. uv installe aussi la bonne version de Python : inutile d'installer
+Python vous-même.
+
+Installez uv, une fois par ordinateur (aucun droit d'administrateur n'est nécessaire), puis fermez et
+   rouvrez le terminal :
+
+   ```bash
+   # Windows (PowerShell)
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   # macOS et Linux
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
 
 ## Lancer le projet
 
