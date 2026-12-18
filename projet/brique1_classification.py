@@ -55,6 +55,66 @@ def _(mo):
     return
 
 
+@app.cell(hide_code=True)
+def _(mo):
+    bouton_telecharger_neu = mo.ui.run_button(
+        label="Télécharger NEU-DET depuis Kaggle"
+    )
+    bouton_telecharger_neu
+    return (bouton_telecharger_neu,)
+
+
+@app.cell(hide_code=True)
+def _(bouton_telecharger_neu, mo, tp):
+    import kagglehub
+    import shutil
+    from collections import Counter
+
+    mo.stop(
+        not tp.lance(bouton_telecharger_neu),
+        mo.md("Cliquez sur le bouton pour télécharger NEU-DET.")
+    )
+
+    dossier_neu = tp.DONNEES / "NEU"
+    dossier_source = dossier_neu / "NEU-DET"
+
+    # télécharger le dataset
+    kagglehub.dataset_download(
+        "zy12345/neudet",
+        output_dir=str(dossier_neu),
+        force_download=True
+    )
+
+    # déplacer ANNOTATIONS et IMAGES directement dans NEU
+    if dossier_source.exists():
+        for element in dossier_source.iterdir():
+            destination = dossier_neu / element.name
+
+            if destination.exists():
+                if destination.is_dir():
+                    shutil.rmtree(destination)
+                else:
+                    destination.unlink()
+
+            shutil.move(str(element), str(destination))
+
+        dossier_source.rmdir()
+
+    # vérifier les images
+    _fichiers, _labels = tp._neu_images()
+    _comptes = Counter(_labels)
+
+    mo.md(f"""
+    ### NEU-DET téléchargé et organisé !
+
+    - Dossier : `{dossier_neu}`
+    - Images reconnues : **{len(_fichiers)}**
+    - Images par classe : **{dict((tp.NEU_CLASSES[i], _comptes[i]) for i in range(len(tp.NEU_CLASSES)))}**
+    - Annotations XML : **{len(list(dossier_neu.rglob("*.xml")))}**
+    """)
+    return
+
+
 @app.cell
 def _(tp):
     tp.fixer_graine(0)

@@ -21,6 +21,7 @@ dependencies = [
     "gymnasium>=0.29",
     "stable-baselines3>=2.3",
     "networkx>=3.0",
+    "kagglehub>=1.0.2",
 ]
 
 # Les versions exactes, les mêmes pour tout le monde, sont dans uv.lock (créé par `uv lock`, à versionner).
