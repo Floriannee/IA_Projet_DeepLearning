@@ -18,7 +18,7 @@ uv sync
 
 Ensuite lancer:
 ```
-uv run marimo edit .
+uv run marimo edit
 ```
 
 Puis exécuter dans l'ordre les 4 briques du projet. 
