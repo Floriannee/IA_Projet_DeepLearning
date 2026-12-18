@@ -7,9 +7,11 @@ Projet application au deep learning de l'année 2026-2027 de CY Tech réalisé p
 - Abdellah DJEDIDI
 - Junjie (Eric) SHAO
 
-## Lancer le projet
+## Prérequis
 
-Nous utilisons `uv` dans ce projet pour gérer les dépendances, il faut donc l'avoir installé au préalable pour pouvoir lancer le projet. 
+**uv** : gestionnaire de paquets et d'environnements Python ([installation de uv](https://docs.astral.sh/uv/getting-started/installation/))
+
+## Lancer le projet
 
 Depuis la racine, lancer dans un premier temps pour synchroniser les dépendances: 
 ```
