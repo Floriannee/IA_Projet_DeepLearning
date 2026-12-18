@@ -36,4 +36,4 @@ Ensuite lancer:
 uv run marimo edit
 ```
 
-Puis exécuter dans l'ordre les 4 briques du projet. 
+Puis exécuter dans l'ordre les 4 briques du projet. Au début de la brique 1, cliquez sur le bouton "Télécharger NEU-DET depuis Kaggle" pour télécharger les données du projet.
