@@ -11,8 +11,6 @@ Projet application au deep learning de l'année 2026-2027 de CY Tech réalisé p
 
 Nous utilisons `uv` dans ce projet pour gérer les dépendances, il faut donc l'avoir installé au préalable pour pouvoir lancer le projet. 
 
-Il faut d'abord télécharger les données de `NEU-DET`, puis les placer dans `donnees/NEU/`. 
-
 Depuis la racine, lancer dans un premier temps pour synchroniser les dépendances: 
 ```
 uv sync
