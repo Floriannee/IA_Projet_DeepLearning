@@ -401,7 +401,7 @@ def _(mo):
     Tableau comparatif (mêmes données, même métrique pour toutes les méthodes), cas d'échec, seuil ou réglage
     retenu et sa justification en termes de coût métier.
 
-    ...
+    On comparer ici la baseline qui consiste à chercher les images les plus proches par similarité cosinus de celles testées, avec le modèle de deep learning sélectionné à l'étape précédente ici CLIP.
     """)
     return
 
@@ -481,6 +481,14 @@ def _(
         mo.md("**Top 5 — Baseline classique**"),
         tp.grille([_lire(i) for i in _top_class], [_etiquette(i) for i in _top_class], n_col=5, taille=1.8),
     ])
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    On peut observer que la méthode par deep learning (CLIP) obtient un score bien supérieur à celui de la baseline, 0.946 contre 0.263 pour la baseline. On peut voir que sur un exemple précis ClIP commet toute de même des erreurs sur les 5 images sélectionnées, une seule appartenait réellement à la classe recherché (scratches), et toutes les autres à la classe "crazing", on peut supposé qu'il a des difficultés à différenciés les deux classes. Cela reste tout de même mieux que la baseline qui a séléctionner 5 images de classes diférentes que celle recherché.
+    """)
     return
 
 
